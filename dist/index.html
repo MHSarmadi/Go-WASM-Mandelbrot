@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html>
+<head>
+	<style>
+		canvas {
+			cursor: zoom-in;
+		}
+	</style>
+</head>
+<body>
+	<h1>Go + WASM Mandelbrot Drawer</h1>
+	<h3>Click to Zoom-In</h3>
+	<h3>Shift+Click to Zoom-Out</h3>
+	<h4>Ratio: <span id="ratio">100%</span></h4>
+
+	<canvas width="1200" height="800" id="CANVAS" onclick="zoomIn(event)" onmousemove="mouseMove(event)"></canvas>
+
+	<script>
+		const worker = new Worker('worker.js')
+		const canvas = document.getElementById("CANVAS")
+		const ctx = canvas.getContext("2d")
+		const ratio_span = document.getElementById("ratio")
+		var global_ratio = 1
+
+		var currentPos = [-3/2-2/3, -2/2, 3/2-2/3, 2/2]
+
+		worker.onmessage = function (e) {
+			const { type, payload } = e.data
+
+			if (type === 'READY') {
+				// alert("Ready!")
+				send()
+			} else if (type === 'ERROR') {
+				alert(`ERROR: ${payload}`)
+			} else if (type === "RESULT") {
+				const image_data = ctx.createImageData(canvas.width, canvas.height)
+				const buf = image_data.data
+
+				for (let real_i = 0; real_i < canvas.width; real_i++) {
+					for (let imag_i = 0; imag_i < canvas.height; imag_i++) {
+						const value = payload[real_i][imag_i]
+						const v = Math.floor(value/payload.MAX_ITERS * 255)
+
+						const px = (imag_i * canvas.width + real_i)*4
+						buf[px + 0] = v
+						buf[px + 1] = v
+						buf[px + 2] = v
+						buf[px + 3] = 255
+					}
+				}
+
+				ctx.putImageData(image_data, 0, 0)
+			}
+		};
+
+		function zoomIn(event) {
+			mouseMove(event)
+
+			const { shiftKey, offsetX, offsetY } = event
+			const ratio = .2
+			const coeff = shiftKey ? -1 : 1
+
+			currentPos[0] += coeff * ratio * offsetX * (currentPos[2] - currentPos[0]) / canvas.width
+			currentPos[1] += coeff * ratio * offsetY * (currentPos[3] - currentPos[1]) / canvas.height
+
+			currentPos[2] -= coeff * ratio * (canvas.width - offsetX) * (currentPos[2] - currentPos[0]) / canvas.width
+			currentPos[3] -= coeff * ratio * (canvas.height - offsetY) * (currentPos[3] - currentPos[1]) / canvas.height
+
+			global_ratio *= (1 - coeff * ratio)
+			ratio_span.innerText = `${Math.round(global_ratio*10000)/100}%`
+
+			send()
+		}
+
+		function mouseMove(event) {
+			if (event.shiftKey) {
+				canvas.style.cursor = "zoom-out"
+			} else {
+				canvas.style.cursor = "zoom-in"
+			}
+		}
+
+		function send() {
+			worker.postMessage({
+				real_min: currentPos[0],
+				imag_min: currentPos[1],
+				real_max: currentPos[2],
+				imag_max: currentPos[3],
+				real_dots: canvas.width,
+				imag_dots: canvas.height
+			})
+		}
+	</script>
+</body>
+
+</html>
